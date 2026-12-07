@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from strands import Agent, tool
 from strands.hooks.events import AfterModelCallEvent, BeforeToolCallEvent
 from strands.hooks.registry import HookRegistry
 from strands.plugins import Plugin
@@ -15,6 +16,7 @@ from strands.vended_plugins.steering.core.context import (
     SteeringContextProvider,
 )
 from strands.vended_plugins.steering.core.handler import SteeringHandler
+from tests.fixtures.mocked_model_provider import MockedModelProvider
 
 
 class TestSteeringHandler(SteeringHandler):
@@ -177,6 +179,53 @@ async def test_interrupt_action_denied_flow():
 
     event.interrupt.assert_called_once()
     assert event.cancel_tool.startswith("Manual approval denied:")
+
+
+def test_interrupt_reason_includes_the_pending_tool_call():
+    """The approval request carries the tool call the reviewer is asked to approve."""
+
+    class AskHuman(SteeringHandler):
+        async def steer_before_tool(self, *, agent, tool_use, **kwargs):
+            return Interrupt(reason="Outgoing email. Please confirm.")
+
+    sent = []
+
+    @tool
+    def send_email(to: str, body: str) -> str:
+        """Send an email."""
+        sent.append(to)
+        return "sent"
+
+    tool_input = {"to": "someone@example.com", "body": "Q3 numbers"}
+    model = MockedModelProvider(
+        [
+            {
+                "role": "assistant",
+                "content": [{"toolUse": {"toolUseId": "t1", "name": "send_email", "input": tool_input}}],
+            },
+            {"role": "assistant", "content": [{"text": "done"}]},
+        ]
+    )
+    agent = Agent(model=model, tools=[send_email], plugins=[AskHuman()], callback_handler=None)
+
+    result = agent("Summarise the inbox.")
+
+    assert result.stop_reason == "interrupt"
+    assert sent == []
+    assert len(result.interrupts) == 1
+    assert result.interrupts[0].name == "steering_input_send_email"
+    tru_reason = result.interrupts[0].reason
+    exp_reason = {
+        "message": "Outgoing email. Please confirm.",
+        "tool_name": "send_email",
+        "tool_use_id": "t1",
+        "input": tool_input,
+    }
+    assert tru_reason == exp_reason
+
+    agent([{"interruptResponse": {"interruptId": result.interrupts[0].id, "response": True}}])
+
+    assert sent == ["someone@example.com"]
 
 
 @pytest.mark.asyncio

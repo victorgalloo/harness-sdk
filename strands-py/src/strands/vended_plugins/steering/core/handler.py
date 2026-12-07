@@ -123,7 +123,13 @@ class SteeringHandler(Plugin):
             event.cancel_tool = f"Tool call cancelled. {action.reason} You MUST follow this guidance immediately."
         elif isinstance(action, Interrupt):
             logger.debug("tool_name=<%s> | tool call requires human input: %s", tool_name, action.reason)
-            can_proceed: bool = event.interrupt(name=f"steering_input_{tool_name}", reason={"message": action.reason})
+            reason = {
+                "message": action.reason,
+                "tool_name": tool_name,
+                "tool_use_id": event.tool_use.get("toolUseId"),
+                "input": event.tool_use.get("input"),
+            }
+            can_proceed: bool = event.interrupt(name=f"steering_input_{tool_name}", reason=reason)
             logger.debug("tool_name=<%s> | received human input for tool call", tool_name)
 
             if not can_proceed:

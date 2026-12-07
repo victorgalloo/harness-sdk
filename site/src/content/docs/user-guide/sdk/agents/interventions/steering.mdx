@@ -69,6 +69,8 @@ The handler returns one of three actions:
 - **`Guide`**: tool is cancelled, agent receives contextual feedback
 - **`Interrupt`**: tool execution pauses for human input
 
+An `Interrupt` reaches your application in `result.interrupts`. Its `reason` is a dict with `message` (the `reason` your handler returned) and the pending call's `tool_name`, `tool_use_id` and `input`. Show `input` to the reviewer: with `LLMSteeringHandler`, `message` is written by a model and may not describe the call.
+
 </Tab>
 <Tab label="TypeScript">
 
